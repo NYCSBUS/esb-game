@@ -5,6 +5,11 @@ name: Secret scan (gitleaks)
 # the offending line and in the job summary; the weekly run scans the whole
 # history so a secret committed and then "removed" still surfaces.
 #
+# Alerts go to the IT account, not to whoever happened to trigger the run:
+# gitleaks @-mentions it in the PR comment, and the last step opens (or
+# updates) an issue mentioning it when a push or the weekly scan fails. A
+# mention is a GitHub notification, so the IT inbox gets an email either way.
+#
 # Same file in every NYCSBUS repo. Actions are pinned to commit SHAs (the tag
 # in the trailing comment is for humans; bump both together). GITLEAKS_LICENSE
 # is the free organization key from gitleaks.io, stored once as an org-level
@@ -25,6 +30,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write # review comments on findings
+      issues: write # alert issue on push / scheduled failures
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,3 +40,27 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+          GITLEAKS_NOTIFY_USER_LIST: "@nycsbus-it"
+
+      - name: Alert IT on a failed push or scheduled scan
+        if: failure() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TRIGGER: ${{ github.event_name }}
+          REF: ${{ github.ref_name }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          title="Secret scan failed"
+          body="@nycsbus-it the secret scan failed on \`$REF\` ($TRIGGER, triggered by @$ACTOR).
+
+          Findings are in the run's job summary: $RUN_URL
+
+          Rotate the credential first; removing it from the code does not un-leak it. Close this issue once the credential is rotated and the finding is fixed or allow-listed in \`.gitleaksignore\`."
+          existing=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
