@@ -1,0 +1,6 @@
+# Findings from the gitleaks full-history scan that were triaged and accepted.
+# Each line is one exact fingerprint, with the reason above it.
+# Do not allow-list a path or a rule. For a real secret, rotate it first.
+
+# Mapbox public (pk) token, made to ship in browser code.
+9859c814759604ff348d1161ac9eb790cbb3e863:js/config.js:generic-api-key:5
